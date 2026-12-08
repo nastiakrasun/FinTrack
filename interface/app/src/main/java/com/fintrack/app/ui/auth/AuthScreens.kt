@@ -19,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
+import com.fintrack.app.R
 import com.fintrack.app.ui.components.FormTextField
 import com.fintrack.app.ui.components.PasswordField
 import com.fintrack.app.ui.form.MIN_PASSWORD_LENGTH
@@ -31,27 +33,33 @@ fun LoginScreen(
     passwordError: String?,
     formError: String?,
     isLoading: Boolean,
+    isInitializing: Boolean,
+    isRestoreFailed: Boolean,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
+    onRetryRestore: () -> Unit,
     onRegisterClick: () -> Unit
 ) {
     AuthForm(
-        title = "Welcome back",
-        subtitle = "Sign in to continue to FinTrack.",
+        title = stringResource(R.string.auth_welcome),
+        subtitle = stringResource(R.string.auth_login_subtitle),
         email = email,
         password = password,
         emailError = emailError,
         passwordError = passwordError,
         formError = formError,
         isLoading = isLoading,
-        submitLabel = "Log in",
+        submitLabel = stringResource(R.string.auth_login),
+        isInitializing = isInitializing,
+        isRestoreFailed = isRestoreFailed,
+        onRetryRestore = onRetryRestore,
         onEmailChange = onEmailChange,
         onPasswordChange = onPasswordChange,
         onSubmit = onLogin,
         footer = {
             TextButton(onClick = onRegisterClick) {
-                Text("New to FinTrack? Create an account")
+                Text(stringResource(R.string.auth_new_account))
             }
         }
     )
@@ -74,15 +82,15 @@ fun RegistrationScreen(
     onLoginClick: () -> Unit
 ) {
     AuthForm(
-        title = "Create your account",
-        subtitle = "Start keeping track of your finances.",
+        title = stringResource(R.string.auth_register_title),
+        subtitle = stringResource(R.string.auth_register_subtitle),
         email = email,
         password = password,
         emailError = emailError,
         passwordError = passwordError,
         formError = formError,
         isLoading = isLoading,
-        submitLabel = "Create account",
+        submitLabel = stringResource(R.string.auth_register),
         onEmailChange = onEmailChange,
         onPasswordChange = onPasswordChange,
         onSubmit = onRegister,
@@ -91,7 +99,7 @@ fun RegistrationScreen(
         onConfirmPasswordChange = onConfirmPasswordChange,
         footer = {
             TextButton(onClick = onLoginClick) {
-                Text("Already have an account? Log in")
+                Text(stringResource(R.string.auth_have_account))
             }
         }
     )
@@ -108,6 +116,9 @@ private fun AuthForm(
     formError: String?,
     isLoading: Boolean,
     submitLabel: String,
+    isInitializing: Boolean = false,
+    isRestoreFailed: Boolean = false,
+    onRetryRestore: () -> Unit = {},
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -140,7 +151,7 @@ private fun AuthForm(
         FormTextField(
             value = email,
             onValueChange = onEmailChange,
-            label = "Email",
+            label = stringResource(R.string.auth_email),
             error = emailError,
             keyboardType = KeyboardType.Email
         )
@@ -148,10 +159,10 @@ private fun AuthForm(
         PasswordField(
             value = password,
             onValueChange = onPasswordChange,
-            label = "Password",
+            label = stringResource(R.string.auth_password),
             error = passwordError,
             helper = if (isRegistration) {
-                "At least $MIN_PASSWORD_LENGTH characters, with uppercase, lowercase, digit, and symbol."
+                stringResource(R.string.auth_password_policy, MIN_PASSWORD_LENGTH)
             } else {
                 null
             },
@@ -162,7 +173,7 @@ private fun AuthForm(
             PasswordField(
                 value = confirmPassword,
                 onValueChange = onConfirmPasswordChange,
-                label = "Confirm password",
+                label = stringResource(R.string.auth_confirm_password),
                 error = confirmPasswordError,
                 imeAction = ImeAction.Done
             )
@@ -175,15 +186,25 @@ private fun AuthForm(
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium
             )
+            if (isRestoreFailed) {
+                TextButton(onClick = onRetryRestore) {
+                    Text(stringResource(R.string.auth_retry))
+                }
+            }
         }
 
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = onSubmit,
-            enabled = !isLoading,
+            enabled = !isLoading && !isInitializing,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text(if (isLoading) "Please wait…" else submitLabel)
+            Text(
+                when {
+                    isInitializing || isLoading -> stringResource(R.string.auth_wait)
+                    else -> submitLabel
+                }
+            )
         }
         footer()
         Spacer(Modifier.height(12.dp))

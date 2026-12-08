@@ -46,9 +46,9 @@ sealed interface AmountParseResult {
 fun validateTransactionForm(input: TransactionFormInput): TransactionFormResult {
     val description = input.description.trim()
     val descriptionError = when {
-        description.isEmpty() -> "Enter a description."
+        description.isEmpty() -> "Введіть опис операції."
         description.length > MAX_DESCRIPTION_LENGTH ->
-            "Description must be $MAX_DESCRIPTION_LENGTH characters or fewer."
+            "Опис має містити не більше $MAX_DESCRIPTION_LENGTH символів."
 
         else -> null
     }
@@ -74,8 +74,8 @@ fun validateTransactionForm(input: TransactionFormInput): TransactionFormResult 
         TransactionFormErrors(
             description = descriptionError,
             amount = (amount as? AmountParseResult.Error)?.message,
-            category = if (categoryId == null) "Select a category." else null,
-            date = if (date == null) "Select a date." else null
+            category = if (categoryId == null) "Оберіть категорію." else null,
+            date = if (date == null) "Оберіть дату." else null
         )
     )
 }
@@ -83,24 +83,24 @@ fun validateTransactionForm(input: TransactionFormInput): TransactionFormResult 
 // Converts user text such as "125.50" or "125,5" to minor units without using Double.
 fun parseAmountToMinorUnits(text: String): AmountParseResult {
     val value = text.trim()
-    if (value.isEmpty()) return AmountParseResult.Error("Enter an amount.")
+    if (value.isEmpty()) return AmountParseResult.Error("Введіть суму.")
     if (!AMOUNT_PATTERN.matches(value)) {
-        return AmountParseResult.Error("Amount must be a number, for example 125.50.")
+        return AmountParseResult.Error("Введіть суму числом, наприклад 125,50.")
     }
 
     val normalized = value.replace(',', '.')
     if (normalized.substringAfter('.', "").length > 2) {
-        return AmountParseResult.Error("Use at most 2 decimal places.")
+        return AmountParseResult.Error("Використовуйте не більше двох знаків після коми.")
     }
 
     val minorUnits = try {
         BigDecimal(normalized).movePointRight(2).longValueExact()
     } catch (_: ArithmeticException) {
-        return AmountParseResult.Error("Amount is too large.")
+        return AmountParseResult.Error("Сума завелика.")
     }
     return when {
-        minorUnits <= 0 -> AmountParseResult.Error("Amount must be greater than 0.")
-        minorUnits > MAX_AMOUNT_MINOR_UNITS -> AmountParseResult.Error("Amount is too large.")
+        minorUnits <= 0 -> AmountParseResult.Error("Сума має бути більшою за нуль.")
+        minorUnits > MAX_AMOUNT_MINOR_UNITS -> AmountParseResult.Error("Сума завелика.")
         else -> AmountParseResult.Success(minorUnits)
     }
 }

@@ -4,12 +4,13 @@ import com.fintrack.app.domain.repository.AuthResult
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class InMemoryDemoAuthRepositoryTest {
     private val repository = InMemoryDemoAuthRepository()
 
     @Test
-    fun registeredUserCanLogInWithNormalizedEmail() {
+    fun registeredUserCanLogInWithNormalizedEmail() = runBlocking {
         assertEquals(
             AuthResult.SUCCESS,
             repository.register("User@example.com", "secure-pass-1".toCharArray())
@@ -21,7 +22,7 @@ class InMemoryDemoAuthRepositoryTest {
     }
 
     @Test
-    fun rejectsDuplicateEmailAndIncorrectPassword() {
+    fun rejectsDuplicateEmailAndIncorrectPassword() = runBlocking {
         repository.register("user@example.com", "secure-pass-1".toCharArray())
 
         assertEquals(
@@ -35,7 +36,7 @@ class InMemoryDemoAuthRepositoryTest {
     }
 
     @Test
-    fun clearsPasswordCharacterArrayAfterRegistration() {
+    fun clearsPasswordCharacterArrayAfterRegistration() = runBlocking {
         val password = "secure-pass-1".toCharArray()
 
         repository.register("user@example.com", password)

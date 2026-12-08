@@ -2,6 +2,9 @@ package com.fintrack.app.data.repository
 
 import com.fintrack.app.domain.repository.AuthRepository
 import com.fintrack.app.domain.repository.AuthResult
+import com.fintrack.app.domain.repository.AuthSessionResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
@@ -9,10 +12,12 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 class InMemoryDemoAuthRepository : AuthRepository {
+    private val session = MutableStateFlow<String?>(null)
+    override val sessionEmail: StateFlow<String?> = session
     private val users = mutableMapOf<String, Credentials>()
     private val secureRandom = SecureRandom()
 
-    override fun register(email: String, password: CharArray): AuthResult {
+    override suspend fun register(email: String, password: CharArray): AuthResult {
         val normalizedEmail = normalizeEmail(email)
         if (normalizedEmail in users) {
             password.fill('\u0000')
@@ -22,10 +27,11 @@ class InMemoryDemoAuthRepository : AuthRepository {
         val salt = ByteArray(SALT_LENGTH_BYTES).also(secureRandom::nextBytes)
         val passwordHash = hashPassword(password, salt)
         users[normalizedEmail] = Credentials(salt, passwordHash)
+        session.value = normalizedEmail
         return AuthResult.SUCCESS
     }
 
-    override fun login(email: String, password: CharArray): AuthResult {
+    override suspend fun login(email: String, password: CharArray): AuthResult {
         val credentials = users[normalizeEmail(email)]
         if (credentials == null) {
             password.fill('\u0000')
@@ -34,14 +40,18 @@ class InMemoryDemoAuthRepository : AuthRepository {
 
         val attemptedHash = hashPassword(password, credentials.salt)
         return if (MessageDigest.isEqual(credentials.passwordHash, attemptedHash)) {
+            session.value = normalizeEmail(email)
             AuthResult.SUCCESS
         } else {
             AuthResult.INVALID_CREDENTIALS
         }
     }
 
-    override fun logout() {
-        // Demo credentials are intentionally held only in memory.
+    override suspend fun restoreSession(): AuthSessionResult =
+        session.value?.let(AuthSessionResult::Authenticated) ?: AuthSessionResult.SignedOut()
+
+    override suspend fun logout() {
+        session.value = null
     }
 
     private fun hashPassword(password: CharArray, salt: ByteArray): ByteArray {

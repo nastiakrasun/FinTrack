@@ -116,6 +116,49 @@ credentials 401, and rate-limited requests 429. `/me` requires a valid token.
 Responses contain no password hashes. `/health` checks PostgreSQL connectivity
 and returns 200 or 503; it does not apply or validate migrations.
 
+## Finance API
+
+All finance routes require the JWT returned by `/api/auth/login`. Records are
+scoped to the authenticated user; requesting another user's record returns 404.
+Amounts are positive integer minor units (for UAH, `125.50` is `12550`). Dates
+use ISO `YYYY-MM-DD`; transaction types are `Expense` or `Income`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/categories` | List built-in and the current user's custom categories |
+| `POST /api/categories` | Create a custom category |
+| `PUT /api/categories/{id}` / `DELETE /api/categories/{id}` | Edit or delete a custom category; categories in use cannot be deleted |
+| `GET /api/transactions` | List transactions; supports `from`, `to`, `type`, `categoryId`, `page`, and `pageSize` filters |
+| `POST /api/transactions` | Create a transaction |
+| `GET /api/transactions/{id}` / `PUT /api/transactions/{id}` / `DELETE /api/transactions/{id}` | Read, edit, or delete a transaction |
+| `GET /api/budgets?year=2026&month=12` | List the month's category budgets, including spent and remaining amounts; omitting both selects the current UTC month |
+| `PUT /api/budgets/{categoryId}` | Create or replace a category budget for a year and month |
+| `DELETE /api/budgets/{id}` | Delete a budget |
+| `GET /api/statistics?from=2026-12-01&to=2026-12-31` | Return income, expenses, balance, and expense totals by category for an inclusive date range |
+| `GET /api/recurring-transactions` | List recurring schedules |
+| `POST /api/recurring-transactions` | Create a daily, weekly, monthly, or yearly schedule |
+| `GET /api/recurring-transactions/{id}` / `PUT /api/recurring-transactions/{id}` / `DELETE /api/recurring-transactions/{id}` | Read, edit, or stop a schedule |
+
+Example transaction body:
+
+```json
+{
+  "description": "Groceries",
+  "amountMinorUnits": 12550,
+  "type": "Expense",
+  "categoryId": "category-guid-from-get-categories",
+  "date": "2026-12-08"
+}
+```
+
+Recurring schedules include `frequency`, `interval`, `startDate`, and optional
+`endDate`. The hosted processor checks once per minute, creates due
+transactions atomically, and uses a unique schedule/date constraint to prevent
+duplicates when multiple API instances run. At most 100 due schedule records
+are examined per tick; overdue schedules continue on subsequent ticks.
+Generated transactions are normal editable transactions; editing or deleting
+one does not change the schedule.
+
 ## Tests and persistence
 
 The integration tests require a **dedicated** PostgreSQL database; they apply

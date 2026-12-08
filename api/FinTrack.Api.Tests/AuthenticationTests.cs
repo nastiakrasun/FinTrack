@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FinTrack.Api.Data;
 using FinTrack.Api.DTOs;
+using FinTrack.Api.Models;
+using FinTrack.Api.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +17,11 @@ namespace FinTrack.Api.Tests;
 
 public class AuthenticationTests : IDisposable
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
     private readonly Dictionary<string, string?> originalEnvironment = new();
 
     public AuthenticationTests()
@@ -120,9 +128,186 @@ public class AuthenticationTests : IDisposable
                 new LoginRequest { Email = email, Password = "Wrong-Password123!" });
             Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
         }
+
         using var locked = await client.PostAsJsonAsync("/api/auth/login",
             new LoginRequest { Email = email, Password = password });
         Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+    }
+
+    [Fact]
+    public async Task Finance_api_is_user_scoped_and_generates_due_recurring_transactions()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        await using (var scope = factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
+
+        using var owner = await CreateSignedInClient(factory);
+        using var otherUser = await CreateSignedInClient(factory);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        var categories = await owner.GetFromJsonAsync<List<CategoryResponse>>("/api/categories", JsonOptions);
+        Assert.NotNull(categories);
+        Assert.Contains(categories, category => category.Name == "Продукти" && category.IsSystem);
+
+        using var categoryResponse = await owner.PostAsJsonAsync("/api/categories",
+            new CategoryRequest { Name = "Подорожі", Type = TransactionType.Expense }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, categoryResponse.StatusCode);
+        var category = await categoryResponse.Content.ReadFromJsonAsync<CategoryResponse>(JsonOptions);
+        Assert.NotNull(category);
+
+        using var transactionResponse = await owner.PostAsJsonAsync("/api/transactions",
+            new TransactionRequest
+            {
+                Description = "Квитки",
+                AmountMinorUnits = 12_550,
+                Type = TransactionType.Expense,
+                CategoryId = category.Id,
+                Date = today
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, transactionResponse.StatusCode);
+        var transaction = await transactionResponse.Content.ReadFromJsonAsync<TransactionResponse>(JsonOptions);
+        Assert.NotNull(transaction);
+
+        using var inaccessible = await otherUser.GetAsync($"/api/transactions/{transaction.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, inaccessible.StatusCode);
+        var otherCategories = await otherUser.GetFromJsonAsync<List<CategoryResponse>>("/api/categories", JsonOptions);
+        Assert.NotNull(otherCategories);
+        Assert.DoesNotContain(otherCategories, item => item.Id == category.Id);
+        using var foreignCategoryTransaction = await otherUser.PostAsJsonAsync("/api/transactions",
+            new TransactionRequest
+            {
+                Description = "Не моя категорія",
+                AmountMinorUnits = 100,
+                Type = TransactionType.Expense,
+                CategoryId = category.Id,
+                Date = today
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.BadRequest, foreignCategoryTransaction.StatusCode);
+
+        using var typeChange = await owner.PutAsJsonAsync($"/api/categories/{category.Id}",
+            new CategoryRequest { Name = category.Name, Type = TransactionType.Income }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, typeChange.StatusCode);
+        using var deleteInUseCategory = await owner.DeleteAsync($"/api/categories/{category.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, deleteInUseCategory.StatusCode);
+
+        using var budgetResponse = await owner.PutAsJsonAsync($"/api/budgets/{category.Id}",
+            new BudgetRequest
+            {
+                Year = today.Year,
+                Month = today.Month,
+                LimitMinorUnits = 50_000
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, budgetResponse.StatusCode);
+        var budget = await budgetResponse.Content.ReadFromJsonAsync<BudgetResponse>(JsonOptions);
+        Assert.NotNull(budget);
+        Assert.Equal(50_000, budget.LimitMinorUnits);
+
+        using var recurringResponse = await owner.PostAsJsonAsync("/api/recurring-transactions",
+            new RecurringTransactionRequest
+            {
+                Description = "Проїзний",
+                AmountMinorUnits = 8_000,
+                Type = TransactionType.Expense,
+                CategoryId = category.Id,
+                Frequency = RecurrenceFrequency.Monthly,
+                Interval = 1,
+                StartDate = today
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, recurringResponse.StatusCode);
+        var schedule = await recurringResponse.Content.ReadFromJsonAsync<RecurringTransactionResponse>(JsonOptions);
+        Assert.NotNull(schedule);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var processor = scope.ServiceProvider.GetRequiredService<RecurringTransactionsProcessor>();
+            Assert.Equal(1, await processor.ProcessDueAsync(today, CancellationToken.None));
+            Assert.Equal(0, await processor.ProcessDueAsync(today, CancellationToken.None));
+        }
+
+        var page = await owner.GetFromJsonAsync<TransactionPageResponse>(
+            $"/api/transactions?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", JsonOptions);
+        Assert.NotNull(page);
+        Assert.Equal(2, page.TotalCount);
+        Assert.Contains(page.Items, item => item.RecurringTransactionId == schedule.Id);
+
+        var statistics = await owner.GetFromJsonAsync<StatisticsResponse>(
+            $"/api/statistics?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", JsonOptions);
+        Assert.NotNull(statistics);
+        Assert.Equal(20_550, statistics.ExpensesMinorUnits);
+        Assert.Single(statistics.ExpensesByCategory);
+
+        var monthlyBudgets = await owner.GetFromJsonAsync<List<BudgetResponse>>(
+            $"/api/budgets?year={today.Year}&month={today.Month}", JsonOptions);
+        Assert.NotNull(monthlyBudgets);
+        var budgetStatus = Assert.Single(monthlyBudgets);
+        Assert.Equal(20_550, budgetStatus.SpentMinorUnits);
+        Assert.Equal(29_450, budgetStatus.RemainingMinorUnits);
+
+        var otherStatistics = await otherUser.GetFromJsonAsync<StatisticsResponse>(
+            $"/api/statistics?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", JsonOptions);
+        Assert.NotNull(otherStatistics);
+        Assert.Equal(0, otherStatistics.ExpensesMinorUnits);
+
+        using var temporaryTransactionResponse = await owner.PostAsJsonAsync("/api/transactions",
+            new TransactionRequest
+            {
+                Description = "Тимчасовий запис",
+                AmountMinorUnits = 100,
+                Type = TransactionType.Expense,
+                CategoryId = category.Id,
+                Date = today
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.Created, temporaryTransactionResponse.StatusCode);
+        var temporaryTransaction =
+            await temporaryTransactionResponse.Content.ReadFromJsonAsync<TransactionResponse>(JsonOptions);
+        Assert.NotNull(temporaryTransaction);
+        using var updateTransactionResponse = await owner.PutAsJsonAsync(
+            $"/api/transactions/{temporaryTransaction.Id}",
+            new TransactionRequest
+            {
+                Description = "Оновлений запис",
+                AmountMinorUnits = 200,
+                Type = TransactionType.Expense,
+                CategoryId = category.Id,
+                Date = today
+            }, JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, updateTransactionResponse.StatusCode);
+        var updatedTransaction =
+            await updateTransactionResponse.Content.ReadFromJsonAsync<TransactionResponse>(JsonOptions);
+        Assert.NotNull(updatedTransaction);
+        Assert.Equal("Оновлений запис", updatedTransaction.Description);
+        using var deleteTransactionResponse =
+            await owner.DeleteAsync($"/api/transactions/{temporaryTransaction.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteTransactionResponse.StatusCode);
+        using var deletedTransaction = await owner.GetAsync($"/api/transactions/{temporaryTransaction.Id}");
+        Assert.Equal(HttpStatusCode.NotFound, deletedTransaction.StatusCode);
+
+        using var deleteBudgetResponse = await owner.DeleteAsync($"/api/budgets/{budget.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deleteBudgetResponse.StatusCode);
+
+        using var otherBudgets = await otherUser.GetFromJsonAsync<JsonDocument>(
+            $"/api/budgets?year={today.Year}&month={today.Month}");
+        Assert.NotNull(otherBudgets);
+        Assert.Empty(otherBudgets.RootElement.EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Finance_endpoints_require_authentication()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        using var transactions = await client.GetAsync("/api/transactions");
+        using var categories = await client.GetAsync("/api/categories");
+        using var budgets = await client.GetAsync("/api/budgets");
+        using var statistics = await client.GetAsync("/api/statistics?from=2026-01-01&to=2026-01-31");
+        using var recurring = await client.GetAsync("/api/recurring-transactions");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, transactions.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, categories.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, budgets.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, statistics.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, recurring.StatusCode);
     }
 
     [Fact]
@@ -177,5 +362,26 @@ public class AuthenticationTests : IDisposable
         using var document = await client.GetAsync("/openapi/v1.json");
         Assert.Equal(HttpStatusCode.NotFound, ui.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, document.StatusCode);
+    }
+
+    private static async Task<HttpClient> CreateSignedInClient(WebApplicationFactory<Program> factory)
+    {
+        var client = factory.CreateClient();
+        var email = $"finance-{Guid.NewGuid():N}@example.com";
+        const string password = "Strong-Password123!";
+        using var registration = await client.PostAsJsonAsync("/api/auth/register",
+            new RegisterRequest { Email = email, Password = password });
+        Assert.Equal(HttpStatusCode.Created, registration.StatusCode);
+        var user = await registration.Content.ReadFromJsonAsync<UserResponse>();
+        Assert.NotNull(user);
+
+        using var login = await client.PostAsJsonAsync("/api/auth/login",
+            new LoginRequest { Email = email, Password = password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var credentials = await login.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(credentials);
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", credentials.AccessToken);
+        return client;
     }
 }

@@ -43,9 +43,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import com.fintrack.app.domain.model.Category
 import com.fintrack.app.domain.model.TransactionType
 import com.fintrack.app.ui.components.FormTextField
+import com.fintrack.app.R
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -73,18 +75,21 @@ fun AddTransactionScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.common_back))
             }
-            Text("Add transaction", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                stringResource(if (form.id == null) R.string.transactions_add else R.string.transactions_edit),
+                style = MaterialTheme.typography.headlineSmall
+            )
         }
         Spacer(Modifier.height(16.dp))
 
-        Text("Type", style = MaterialTheme.typography.labelLarge)
+        Text(stringResource(R.string.transaction_type), style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.height(8.dp))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             val options = listOf(
-                TransactionType.EXPENSE to "Expense",
-                TransactionType.INCOME to "Income"
+                TransactionType.EXPENSE to stringResource(R.string.transaction_expense),
+                TransactionType.INCOME to stringResource(R.string.transaction_income)
             )
             options.forEachIndexed { index, (option, label) ->
                 SegmentedButton(
@@ -100,16 +105,16 @@ fun AddTransactionScreen(
         FormTextField(
             value = form.description,
             onValueChange = onDescriptionChange,
-            label = "Description",
+            label = stringResource(R.string.transaction_description),
             error = errors.description
         )
         Spacer(Modifier.height(4.dp))
         FormTextField(
             value = form.amount,
             onValueChange = onAmountChange,
-            label = "Amount",
+            label = stringResource(R.string.transaction_amount),
             error = errors.amount,
-            helper = "For example 125.50",
+            helper = stringResource(R.string.transaction_amount_example),
             keyboardType = KeyboardType.Decimal,
             imeAction = ImeAction.Done
         )
@@ -126,13 +131,24 @@ fun AddTransactionScreen(
             error = errors.date,
             onDateSelected = onDateChange
         )
+        if (form.formError != null) {
+            Text(
+                form.formError,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
         Spacer(Modifier.height(16.dp))
 
         Button(
             onClick = onSave,
+            enabled = !form.isSaving,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Save transaction")
+            Text(
+                if (form.isSaving) stringResource(R.string.common_loading)
+                else stringResource(R.string.transaction_save)
+            )
         }
     }
 }
@@ -155,10 +171,10 @@ private fun CategoryDropdown(
         FormTextField(
             value = selectedName,
             onValueChange = {},
-            label = "Category",
+            label = stringResource(R.string.transaction_category),
             modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
             error = error,
-            helper = "Choose where this transaction belongs",
+            helper = stringResource(R.string.transaction_category_helper),
             readOnly = true,
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) }
         )
@@ -192,7 +208,7 @@ private fun DateField(
         FormTextField(
             value = date?.toString().orEmpty(),
             onValueChange = {},
-            label = "Date",
+            label = stringResource(R.string.transaction_date),
             error = error,
             readOnly = true,
             trailingIcon = { Icon(Icons.Filled.CalendarMonth, contentDescription = null) }
@@ -225,12 +241,12 @@ private fun DateField(
                         showPicker = false
                     }
                 ) {
-                    Text("OK")
+                    Text(stringResource(R.string.common_done))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPicker = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.common_cancel))
                 }
             }
         ) {

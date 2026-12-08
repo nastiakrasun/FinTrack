@@ -1,6 +1,6 @@
 package com.fintrack.app.data.remote
 
-import retrofit2.Call
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -32,11 +32,11 @@ data class LoginResponse(
 
 interface AuthApi {
     @POST("api/auth/register")
-    fun register(@Body request: RegisterRequest): Call<UserResponse>
+    suspend fun register(@Body request: RegisterRequest): Response<UserResponse>
 
     @POST("api/auth/login")
-    fun login(@Body request: LoginRequest): Call<LoginResponse>
+    suspend fun login(@Body request: LoginRequest): Response<LoginResponse>
 
     @GET("api/auth/me")
-    fun me(@Header("Authorization") authorization: String): Call<UserResponse>
+    suspend fun me(): Response<UserResponse>
 }

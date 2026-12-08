@@ -1,92 +1,112 @@
 package com.fintrack.app.data.repository
 
-import android.content.Context
-import android.content.SharedPreferences
+import com.fintrack.app.data.remote.ApiFailure
 import com.fintrack.app.data.remote.AuthApi
+import com.fintrack.app.data.remote.FinTrackApiClient
 import com.fintrack.app.data.remote.LoginRequest
 import com.fintrack.app.data.remote.RegisterRequest
+import com.fintrack.app.data.remote.SessionTokenStore
+import com.fintrack.app.data.remote.apiCall
+import com.fintrack.app.data.remote.requireBody
 import com.fintrack.app.domain.repository.AuthRepository
 import com.fintrack.app.domain.repository.AuthResult
-import com.google.gson.GsonBuilder
-import okhttp3.OkHttpClient
-import retrofit2.Retrofit
-import retrofit2.converter.gson.GsonConverterFactory
-import java.io.IOException
+import com.fintrack.app.domain.repository.AuthSessionResult
+import java.time.Instant
 import java.util.Locale
 
-class ApiAuthRepository(context: Context) : AuthRepository {
-    private val preferences: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+class ApiAuthRepository(
+    private val api: AuthApi,
+    private val apiClient: FinTrackApiClient,
+    private val tokenStore: SessionTokenStore
+) : AuthRepository {
+    override val sessionEmail = tokenStore.sessionEmail
 
-    private val api: AuthApi = Retrofit.Builder()
-        .baseUrl(BASE_URL)
-        .client(
-            OkHttpClient.Builder()
-                .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-        )
-        .addConverterFactory(GsonConverterFactory.create(GsonBuilder().create()))
-        .build()
-        .create(AuthApi::class.java)
-
-    override fun register(email: String, password: CharArray): AuthResult {
+    override suspend fun register(email: String, password: CharArray): AuthResult {
         val normalizedEmail = email.trim().lowercase(Locale.ROOT)
-        val passwordText = String(password)
+        val secret = String(password)
         password.fill('\u0000')
         return try {
-            val response = api.register(
-                RegisterRequest(normalizedEmail, passwordText)
-            ).execute()
-            if (response.isSuccessful) {
-                val loginResult = login(normalizedEmail, passwordText.toCharArray())
-                passwordText.toCharArray().fill('\u0000')
-                loginResult
-            } else if (response.code() == 409) {
-                AuthResult.EMAIL_ALREADY_REGISTERED
-            } else if (response.code() in 400..499) {
-                AuthResult.INVALID_CREDENTIALS
-            } else {
-                AuthResult.NETWORK_ERROR
+            apiCall {
+                val response = api.register(RegisterRequest(normalizedEmail, secret))
+                if (response.code() == 409) return@apiCall AuthResult.EMAIL_ALREADY_REGISTERED
+                response.requireBody(apiClient.gson)
+                loginSecret(normalizedEmail, secret)
             }
-        } catch (_: IOException) {
-            AuthResult.NETWORK_ERROR
+        } catch (failure: ApiFailure) {
+            failure.toAuthResult()
+        } catch (_: java.security.GeneralSecurityException) {
+            AuthResult.SERVER_ERROR
+        } catch (_: IllegalStateException) {
+            AuthResult.SERVER_ERROR
+        } finally {
+            secret.toCharArray().fill('\u0000')
         }
     }
 
-    override fun login(email: String, password: CharArray): AuthResult {
+    override suspend fun login(email: String, password: CharArray): AuthResult {
         val normalizedEmail = email.trim().lowercase(Locale.ROOT)
-        val passwordText = String(password)
+        val secret = String(password)
         password.fill('\u0000')
         return try {
-            val response = api.login(LoginRequest(normalizedEmail, passwordText)).execute()
-            passwordText.toCharArray().fill('\u0000')
-            if (response.isSuccessful) {
-                val token = response.body()?.accessToken
-                if (token.isNullOrBlank()) {
-                    AuthResult.NETWORK_ERROR
-                } else {
-                    preferences.edit().putString(KEY_ACCESS_TOKEN, token).apply()
-                    AuthResult.SUCCESS
-                }
-            } else if (response.code() == 401 || response.code() == 400) {
-                AuthResult.INVALID_CREDENTIALS
-            } else {
-                AuthResult.NETWORK_ERROR
-            }
-        } catch (_: IOException) {
-            AuthResult.NETWORK_ERROR
+            loginSecret(normalizedEmail, secret)
+        } catch (failure: ApiFailure) {
+            failure.toAuthResult()
+        } catch (_: java.security.GeneralSecurityException) {
+            AuthResult.SERVER_ERROR
+        } catch (_: IllegalStateException) {
+            AuthResult.SERVER_ERROR
+        } finally {
+            secret.toCharArray().fill('\u0000')
         }
     }
 
-    override fun logout() {
-        preferences.edit().remove(KEY_ACCESS_TOKEN).apply()
+    override suspend fun restoreSession(): AuthSessionResult {
+        if (tokenStore.token().isNullOrBlank()) {
+            return AuthSessionResult.SignedOut(tokenStore.consumeExpiredSession())
+        }
+        return try {
+            val user = apiCall { api.me().requireBody(apiClient.gson) }
+            AuthSessionResult.Authenticated(user.email)
+        } catch (failure: ApiFailure) {
+            if (failure == ApiFailure.SessionExpired) tokenStore.clear()
+            when (failure.toAuthResult()) {
+                AuthResult.NETWORK_ERROR, AuthResult.RATE_LIMITED, AuthResult.SERVER_ERROR ->
+                    AuthSessionResult.Failed(failure.toAuthResult())
+                else -> AuthSessionResult.SignedOut(failure == ApiFailure.SessionExpired)
+            }
+        }
     }
 
-    companion object {
-        private const val BASE_URL = "http://127.0.0.1:8080/"
-        private const val PREFS_NAME = "fintrack_auth"
-        private const val KEY_ACCESS_TOKEN = "access_token"
+    override suspend fun logout() {
+        tokenStore.clear()
+    }
+
+    private suspend fun loginSecret(email: String, secret: String): AuthResult {
+        val response = apiCall { api.login(LoginRequest(email, secret)) }
+        if (!response.isSuccessful) {
+            return when (response.code()) {
+                401, 400 -> AuthResult.INVALID_CREDENTIALS
+                429 -> AuthResult.RATE_LIMITED
+                in 500..599 -> AuthResult.SERVER_ERROR
+                else -> AuthResult.INVALID_CREDENTIALS
+            }
+        }
+        val login = response.requireBody(apiClient.gson)
+        val expiry = runCatching { Instant.parse(login.expiresAtUtc) }.getOrElse {
+            throw ApiFailure.Server
+        }
+        tokenStore.save(login.accessToken, expiry, login.user.email)
+        return AuthResult.SUCCESS
+    }
+}
+
+private fun ApiFailure.toAuthResult(): AuthResult = when (this) {
+    ApiFailure.Network -> AuthResult.NETWORK_ERROR
+    ApiFailure.RateLimited -> AuthResult.RATE_LIMITED
+    ApiFailure.Server -> AuthResult.SERVER_ERROR
+    ApiFailure.SessionExpired -> AuthResult.INVALID_CREDENTIALS
+    is ApiFailure.Client -> when (status) {
+        409 -> AuthResult.EMAIL_ALREADY_REGISTERED
+        else -> AuthResult.INVALID_CREDENTIALS
     }
 }

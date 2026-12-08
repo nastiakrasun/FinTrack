@@ -23,14 +23,14 @@ class AuthValidationTest {
 
     @Test
     fun passwordIsRequiredAndNeedsMinimumLength() {
-        assertEquals("Enter your password.", validatePassword(""))
+        assertEquals("Введіть пароль.", validatePassword(""))
         assertNotNull(validatePassword("12345678901"))
         assertNull(validatePassword("Abcdefgh1234!"))
     }
 
     @Test
     fun confirmPasswordIsRequiredAndMustMatch() {
-        assertEquals("Confirm your password.", validateConfirmPassword("password1", ""))
+        assertEquals("Підтвердіть пароль.", validateConfirmPassword("password1", ""))
         assertNotNull(validateConfirmPassword("password1", "password2"))
         assertNull(validateConfirmPassword("password1", "password1"))
     }

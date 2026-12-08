@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FinTrack.Api.Data;
 using FinTrack.Api.Models;
@@ -81,6 +82,8 @@ if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(audience) ||
 
 builder.Services.AddSingleton(new JwtSettings(issuer, audience, signingKey));
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<RecurringTransactionsProcessor>();
+builder.Services.AddHostedService<RecurringTransactionsWorker>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
     options.MapInboundClaims = false;
@@ -114,7 +117,8 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 builder.Services.AddProblemDetails();
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddJsonOptions(options =>
+    options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, _, _) =>

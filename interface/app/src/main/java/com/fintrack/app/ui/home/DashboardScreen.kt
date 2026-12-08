@@ -14,25 +14,25 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.fintrack.app.domain.model.TransactionType
-import java.text.NumberFormat
-import java.util.Locale
+import androidx.compose.ui.res.stringResource
+import com.fintrack.app.R
+import com.fintrack.app.ui.form.formatUah
 
 @Composable
 fun DashboardScreen(
     email: String,
     state: HomeUiState,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onRetry: () -> Unit,
+    onCategories: () -> Unit,
+    onRecurring: () -> Unit
 ) {
-    val currencyFormat = remember {
-        NumberFormat.getCurrencyInstance(Locale.forLanguageTag("nb-NO"))
-    }
-
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -47,21 +47,38 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("FinTrack", style = MaterialTheme.typography.headlineMedium)
+                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
                     Text(email, style = MaterialTheme.typography.bodyMedium)
                 }
                 Button(onClick = onLogout) {
-                    Text("Log out")
+                    Text(stringResource(R.string.dashboard_logout))
                 }
             }
+        }
+        if (state.error != null) {
+            item {
+                Column {
+                    Text(state.error, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = onRetry) {
+                        Text(stringResource(R.string.common_retry))
+                    }
+                }
+            }
+        }
+        if (state.isLoading && state.transactions.isEmpty() && state.error == null) {
+            item { Text(stringResource(R.string.common_loading)) }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(20.dp)) {
-                    Text("Monthly balance", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.dashboard_balance), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.dashboard_balance_help),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = currencyFormat.format(state.balanceMinorUnits / 100.0),
+                        text = formatUah(state.balanceMinorUnits),
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -74,26 +91,24 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SummaryCard(
-                    title = "Income",
+                    title = stringResource(R.string.dashboard_income),
                     amount = state.incomeMinorUnits,
-                    modifier = Modifier.weight(1f),
-                    currencyFormat = currencyFormat
+                    modifier = Modifier.weight(1f)
                 )
                 SummaryCard(
-                    title = "Expenses",
+                    title = stringResource(R.string.dashboard_expenses),
                     amount = state.expensesMinorUnits,
-                    modifier = Modifier.weight(1f),
-                    currencyFormat = currencyFormat
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
         item {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Remaining budget", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.dashboard_budget_left), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        currencyFormat.format(state.remainingBudgetMinorUnits / 100.0),
+                        formatUah(state.remainingBudgetMinorUnits),
                         style = MaterialTheme.typography.titleLarge
                     )
                 }
@@ -101,7 +116,7 @@ fun DashboardScreen(
         }
         item {
             Text(
-                text = "Recent transactions",
+                text = stringResource(R.string.dashboard_recent),
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(top = 8.dp)
             )
@@ -123,8 +138,18 @@ fun DashboardScreen(
                     }
                     val sign = if (transaction.type == TransactionType.EXPENSE) "-" else "+"
                     Text(
-                        "$sign${currencyFormat.format(transaction.amountMinorUnits / 100.0)}"
+                        "$sign${formatUah(transaction.amountMinorUnits)}"
                     )
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onCategories) {
+                    Text(stringResource(R.string.dashboard_categories))
+                }
+                TextButton(onClick = onRecurring) {
+                    Text(stringResource(R.string.dashboard_recurring))
                 }
             }
         }
@@ -135,15 +160,14 @@ fun DashboardScreen(
 private fun SummaryCard(
     title: String,
     amount: Long,
-    modifier: Modifier,
-    currencyFormat: NumberFormat
+    modifier: Modifier
 ) {
     Card(modifier = modifier) {
         Column(Modifier.padding(16.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(4.dp))
             Text(
-                currencyFormat.format(amount / 100.0),
+                formatUah(amount),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )

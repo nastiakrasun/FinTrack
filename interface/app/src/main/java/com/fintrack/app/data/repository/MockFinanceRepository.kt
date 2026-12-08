@@ -5,12 +5,18 @@ import com.fintrack.app.domain.model.Category
 import com.fintrack.app.domain.model.CategoryType
 import com.fintrack.app.domain.model.Transaction
 import com.fintrack.app.domain.model.TransactionType
+import com.fintrack.app.domain.model.FinanceStatistics
+import com.fintrack.app.domain.model.ExpenseByCategory
+import com.fintrack.app.domain.model.TransactionFilter
+import com.fintrack.app.domain.model.TransactionPage
+import com.fintrack.app.domain.model.newestFirst
 import com.fintrack.app.domain.repository.FinanceRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.time.YearMonth
+import java.time.LocalDate
 
 class MockFinanceRepository(
     private val demoMonth: YearMonth = YearMonth.now()
@@ -58,6 +64,53 @@ class MockFinanceRepository(
     override suspend fun getCategories(): List<Category> = categories.value
 
     override suspend fun getBudgets(): List<Budget> = budgets.value
+
+    override suspend fun getBudgets(month: YearMonth): List<Budget> {
+        val expenses = transactions.value
+            .filter { it.type == TransactionType.EXPENSE && YearMonth.from(it.date) == month }
+            .groupBy { it.categoryId }
+        return budgets.value.filter { it.month == month }.map { budget ->
+            val spent = expenses[budget.categoryId].orEmpty().sumOf(Transaction::amountMinorUnits)
+            budget.copy(spentMinorUnits = spent, remainingMinorUnits = budget.limitMinorUnits - spent)
+        }
+    }
+
+    override suspend fun getTransactions(
+        filter: TransactionFilter,
+        page: Int,
+        pageSize: Int
+    ): TransactionPage {
+        val selected = transactions.value.filter { item ->
+            (filter.from == null || item.date >= filter.from) &&
+                (filter.to == null || item.date <= filter.to) &&
+                (filter.type == null || item.type == filter.type) &&
+                (filter.categoryId == null || item.categoryId == filter.categoryId)
+        }.newestFirst()
+        val offset = (page - 1).coerceAtLeast(0) * pageSize
+        return TransactionPage(selected.drop(offset).take(pageSize), page, pageSize, selected.size)
+    }
+
+    override suspend fun getStatistics(from: LocalDate, to: LocalDate): FinanceStatistics {
+        val selected = transactions.value.filter { it.date in from..to }
+        val income = selected.filter { it.type == TransactionType.INCOME }.sumOf(Transaction::amountMinorUnits)
+        val expenses = selected.filter { it.type == TransactionType.EXPENSE }
+        val totalExpenses = expenses.sumOf(Transaction::amountMinorUnits)
+        val names = categories.value.associate { it.id to it.name }
+        return FinanceStatistics(
+            from = from,
+            to = to,
+            incomeMinorUnits = income,
+            expensesMinorUnits = totalExpenses,
+            balanceMinorUnits = income - totalExpenses,
+            expensesByCategory = expenses.groupBy { it.categoryId.orEmpty() }.map { (categoryId, items) ->
+                ExpenseByCategory(
+                    categoryId = categoryId,
+                    categoryName = names[categoryId].orEmpty(),
+                    amountMinorUnits = items.sumOf(Transaction::amountMinorUnits)
+                )
+            }
+        )
+    }
 
     override suspend fun addTransaction(transaction: Transaction) {
         transactions.update { it + transaction }

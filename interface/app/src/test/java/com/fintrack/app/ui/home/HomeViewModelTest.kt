@@ -62,6 +62,7 @@ class HomeViewModelTest {
                 date = month.atDay(20)
             )
         )
+        viewModel.refresh()
 
         val state = viewModel.uiState.value
         assertEquals(285_880L + 25_000L, state.expensesMinorUnits)

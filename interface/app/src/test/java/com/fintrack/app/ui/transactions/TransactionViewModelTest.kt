@@ -70,9 +70,9 @@ class TransactionViewModelTest {
 
         viewModel.saveTransaction()
 
-        assertEquals("Enter a description.", state.form.errors.description)
-        assertEquals("Enter an amount.", state.form.errors.amount)
-        assertEquals("Select a category.", state.form.errors.category)
+        assertEquals("Введіть опис операції.", state.form.errors.description)
+        assertEquals("Введіть суму.", state.form.errors.amount)
+        assertEquals("Оберіть категорію.", state.form.errors.category)
         assertNull(state.form.errors.date)
         assertFalse(state.form.isSaved)
         assertEquals(before, transactions().size)
@@ -84,11 +84,11 @@ class TransactionViewModelTest {
 
         viewModel.onAmountChange("abc")
         viewModel.saveTransaction()
-        assertEquals("Amount must be a number, for example 125.50.", state.form.errors.amount)
+        assertEquals("Введіть суму числом, наприклад 125,50.", state.form.errors.amount)
 
         viewModel.onAmountChange("0")
         viewModel.saveTransaction()
-        assertEquals("Amount must be greater than 0.", state.form.errors.amount)
+        assertEquals("Сума має бути більшою за нуль.", state.form.errors.amount)
         assertFalse(state.form.isSaved)
     }
 

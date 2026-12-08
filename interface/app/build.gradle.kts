@@ -21,7 +21,22 @@ android {
     }
 
     buildTypes {
+        debug {
+            val debugApiUrl = providers.gradleProperty("fintrackDebugApiUrl")
+                .orElse(providers.environmentVariable("FINTRACK_DEBUG_API_URL"))
+                .orElse("http://127.0.0.1:8080/")
+                .get()
+            buildConfigField("String", "API_BASE_URL", "\"$debugApiUrl\"")
+        }
         release {
+            val releaseApiUrl = providers.gradleProperty("fintrackApiUrl")
+                .orElse(providers.environmentVariable("FINTRACK_API_URL"))
+                .orElse("https://api.fintrack.invalid/")
+                .get()
+            require(releaseApiUrl.startsWith("https://", ignoreCase = true)) {
+                "Release API URL must use HTTPS. Configure fintrackApiUrl or FINTRACK_API_URL."
+            }
+            buildConfigField("String", "API_BASE_URL", "\"$releaseApiUrl\"")
             optimization {
                 enable = false
             }
@@ -33,6 +48,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true

@@ -6,5 +6,7 @@ data class Budget(
     val id: String,
     val categoryId: String,
     val month: YearMonth,
-    val limitMinorUnits: Long
+    val limitMinorUnits: Long,
+    val spentMinorUnits: Long = 0,
+    val remainingMinorUnits: Long = limitMinorUnits - spentMinorUnits
 )

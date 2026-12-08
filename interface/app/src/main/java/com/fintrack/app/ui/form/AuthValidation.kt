@@ -9,26 +9,26 @@ private val EMAIL_PATTERN = Regex(
 fun validateEmail(email: String): String? {
     val value = email.trim()
     return when {
-        value.isEmpty() -> "Enter your email address."
-        !EMAIL_PATTERN.matches(value) -> "Enter a valid email, for example name@example.com."
+        value.isEmpty() -> "Введіть адресу електронної пошти."
+        !EMAIL_PATTERN.matches(value) -> "Введіть коректну адресу, наприклад name@example.com."
         else -> null
     }
 }
 
 fun validatePassword(password: String): String? = when {
-    password.isEmpty() -> "Enter your password."
+    password.isEmpty() -> "Введіть пароль."
     password.length < MIN_PASSWORD_LENGTH ->
-        "Password must be at least $MIN_PASSWORD_LENGTH characters (now ${password.length})."
+        "Пароль має містити щонайменше $MIN_PASSWORD_LENGTH символів (зараз ${password.length})."
     !password.any(Char::isUpperCase) ||
         !password.any(Char::isLowerCase) ||
         !password.any(Char::isDigit) ||
         password.none { !it.isLetterOrDigit() } ->
-        "Password must include upper- and lowercase letters, a digit, and a special character."
+        "Додайте великі й малі літери, цифру та спеціальний символ."
     else -> null
 }
 
 fun validateConfirmPassword(password: String, confirmPassword: String): String? = when {
-    confirmPassword.isEmpty() -> "Confirm your password."
-    password != confirmPassword -> "Passwords do not match. Re-enter the same password."
+    confirmPassword.isEmpty() -> "Підтвердіть пароль."
+    password != confirmPassword -> "Паролі не збігаються. Введіть однакові паролі."
     else -> null
 }

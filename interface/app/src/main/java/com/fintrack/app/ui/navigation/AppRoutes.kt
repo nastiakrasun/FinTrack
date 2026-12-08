@@ -8,8 +8,10 @@ object AppRoutes {
     const val BUDGET = "budget"
     const val STATISTICS = "statistics"
     const val ADD_TRANSACTION = "add_transaction"
+    const val CATEGORIES = "categories"
+    const val RECURRING = "recurring"
 
     val main = listOf(HOME, TRANSACTIONS, BUDGET, STATISTICS)
     val unauthenticated = listOf(LOGIN, REGISTER)
-    val authenticated = main + ADD_TRANSACTION
+    val authenticated = main + listOf(ADD_TRANSACTION, CATEGORIES, RECURRING)
 }

@@ -35,25 +35,31 @@ class TransactionValidationTest {
     }
 
     @Test
+    fun formatsMinorUnitsAsUahWithoutFloatingPointRounding() {
+        assertTrue(formatUah(12_550L).contains("125,50"))
+        assertTrue(formatUah(1L).contains("0,01"))
+    }
+
+    @Test
     fun rejectsEmptyAndNonNumericAmounts() {
-        assertEquals("Enter an amount.", amountError(""))
+        assertEquals("Введіть суму.", amountError(""))
         listOf("abc", "12a", "1e3", "12.", ".5", "1.2.3").forEach {
-            assertEquals("Amount must be a number, for example 125.50.", amountError(it))
+            assertEquals("Введіть суму числом, наприклад 125,50.", amountError(it))
         }
     }
 
     @Test
     fun rejectsZeroAndNegativeAmounts() {
         listOf("0", "0.00", "-5", "-0").forEach {
-            assertEquals("Amount must be greater than 0.", amountError(it))
+            assertEquals("Сума має бути більшою за нуль.", amountError(it))
         }
     }
 
     @Test
     fun rejectsTooManyDecimalsAndTooLargeAmounts() {
-        assertEquals("Use at most 2 decimal places.", amountError("1.234"))
-        assertEquals("Amount is too large.", amountError("1000000001"))
-        assertEquals("Amount is too large.", amountError("99999999999999999999"))
+        assertEquals("Використовуйте не більше двох знаків після коми.", amountError("1.234"))
+        assertEquals("Сума завелика.", amountError("1000000001"))
+        assertEquals("Сума завелика.", amountError("99999999999999999999"))
     }
 
     @Test
@@ -74,10 +80,10 @@ class TransactionValidationTest {
         val result = validateTransactionForm(input(description = " ", amount = "", categoryId = null, date = null))
 
         val errors = (result as TransactionFormResult.Invalid).errors
-        assertEquals("Enter a description.", errors.description)
-        assertEquals("Enter an amount.", errors.amount)
-        assertEquals("Select a category.", errors.category)
-        assertEquals("Select a date.", errors.date)
+        assertEquals("Введіть опис операції.", errors.description)
+        assertEquals("Введіть суму.", errors.amount)
+        assertEquals("Оберіть категорію.", errors.category)
+        assertEquals("Оберіть дату.", errors.date)
     }
 
     @Test
@@ -85,7 +91,7 @@ class TransactionValidationTest {
         val result = validateTransactionForm(input(amount = "0"))
 
         val errors = (result as TransactionFormResult.Invalid).errors
-        assertEquals("Amount must be greater than 0.", errors.amount)
+        assertEquals("Сума має бути більшою за нуль.", errors.amount)
         assertEquals(TransactionFormErrors(amount = errors.amount), errors)
     }
 

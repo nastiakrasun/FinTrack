@@ -1,9 +1,6 @@
 package com.fintrack.app.ui.navigation
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -11,7 +8,6 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -19,10 +15,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -36,6 +31,14 @@ import com.fintrack.app.ui.auth.LoginScreen
 import com.fintrack.app.ui.auth.RegistrationScreen
 import com.fintrack.app.ui.home.DashboardScreen
 import com.fintrack.app.ui.home.HomeViewModel
+import com.fintrack.app.ui.management.BudgetManagementViewModel
+import com.fintrack.app.ui.management.CategoryManagementViewModel
+import com.fintrack.app.ui.management.RecurringTransactionsViewModel
+import com.fintrack.app.ui.management.StatisticsViewModel
+import com.fintrack.app.ui.management.BudgetManagementScreen
+import com.fintrack.app.ui.management.CategoryManagementScreen
+import com.fintrack.app.ui.management.RecurringTransactionsScreen
+import com.fintrack.app.ui.management.StatisticsScreen
 import com.fintrack.app.ui.transactions.AddTransactionScreen
 import com.fintrack.app.ui.transactions.TransactionViewModel
 import com.fintrack.app.ui.transactions.TransactionsScreen
@@ -88,8 +91,8 @@ fun FinTrackNavHost(viewModelFactory: ViewModelProvider.Factory) {
                                     restoreState = true
                                 }
                             },
-                            icon = { Icon(item.icon, contentDescription = item.label) },
-                            label = { Text(item.label) }
+                            icon = { Icon(item.icon, contentDescription = stringResource(item.labelRes)) },
+                            label = { Text(stringResource(item.labelRes)) }
                         )
                     }
                 }
@@ -111,9 +114,12 @@ fun FinTrackNavHost(viewModelFactory: ViewModelProvider.Factory) {
                     passwordError = authState.passwordError,
                     formError = authState.formError,
                     isLoading = authState.isLoading,
+                    isInitializing = authState.isInitializing,
+                    isRestoreFailed = authState.isRestoreFailed,
                     onEmailChange = authViewModel::onEmailChange,
                     onPasswordChange = authViewModel::onPasswordChange,
                     onLogin = authViewModel::login,
+                    onRetryRestore = authViewModel::retrySessionRestore,
                     onRegisterClick = {
                         authViewModel.onAuthScreenSwitched()
                         navController.navigate(AppRoutes.REGISTER)
@@ -148,10 +154,16 @@ fun FinTrackNavHost(viewModelFactory: ViewModelProvider.Factory) {
             composable(AppRoutes.HOME) {
                 val homeViewModel: HomeViewModel = viewModel(factory = viewModelFactory)
                 val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
+                LaunchedEffect(currentRoute) {
+                    if (currentRoute == AppRoutes.HOME) homeViewModel.refresh()
+                }
                 DashboardScreen(
                     email = authState.signedInEmail.orEmpty(),
                     state = homeState,
-                    onLogout = authViewModel::logout
+                    onLogout = authViewModel::logout,
+                    onRetry = homeViewModel::refresh,
+                    onCategories = { navController.navigate(AppRoutes.CATEGORIES) },
+                    onRecurring = { navController.navigate(AppRoutes.RECURRING) }
                 )
             }
 
@@ -159,15 +171,28 @@ fun FinTrackNavHost(viewModelFactory: ViewModelProvider.Factory) {
                 val transactionViewModel: TransactionViewModel = viewModel(factory = viewModelFactory)
                 val state by transactionViewModel.uiState.collectAsStateWithLifecycle()
                 TransactionsScreen(
-                    transactions = state.transactions,
-                    categories = state.categories,
-                    onAddTransaction = { navController.navigate(AppRoutes.ADD_TRANSACTION) }
+                    state = state,
+                    onAddTransaction = {
+                        transactionViewModel.beginAdd()
+                        navController.navigate(AppRoutes.ADD_TRANSACTION)
+                    },
+                    onEditTransaction = { id ->
+                        transactionViewModel.beginEdit(id)
+                        navController.navigate(AppRoutes.ADD_TRANSACTION)
+                    },
+                    onDeleteTransaction = transactionViewModel::deleteTransaction,
+                    onFilterChange = transactionViewModel::updateFilter,
+                    onLoadMore = { transactionViewModel.loadTransactions(reset = false) },
+                    onRetry = { transactionViewModel.loadTransactions() }
                 )
             }
 
             composable(AppRoutes.ADD_TRANSACTION) {
-                // Scoped to this destination, so an unsaved form is discarded when it is closed.
-                val transactionViewModel: TransactionViewModel = viewModel(factory = viewModelFactory)
+                val transactionOwner = navController.getBackStackEntry(AppRoutes.TRANSACTIONS)
+                val transactionViewModel: TransactionViewModel = viewModel(
+                    viewModelStoreOwner = transactionOwner,
+                    factory = viewModelFactory
+                )
                 val state by transactionViewModel.uiState.collectAsStateWithLifecycle()
                 val isSaved = state.form.isSaved
                 LaunchedEffect(isSaved) {
@@ -182,57 +207,73 @@ fun FinTrackNavHost(viewModelFactory: ViewModelProvider.Factory) {
                     onCategoryChange = transactionViewModel::onCategoryChange,
                     onDateChange = transactionViewModel::onDateChange,
                     onSave = transactionViewModel::saveTransaction,
-                    onBack = { navController.popBackStack() }
+                    onBack = {
+                        transactionViewModel.resetForm()
+                        navController.popBackStack()
+                    }
                 )
             }
 
             composable(AppRoutes.BUDGET) {
-                PlaceholderScreen(
-                    title = "Budget",
-                    message = "Budget management"
+                val budgetViewModel: BudgetManagementViewModel = viewModel(factory = viewModelFactory)
+                val state by budgetViewModel.state.collectAsStateWithLifecycle()
+                BudgetManagementScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onMonthChange = budgetViewModel::changeMonth,
+                    onSave = budgetViewModel::save,
+                    onDelete = budgetViewModel::delete,
+                    onRetry = budgetViewModel::load
                 )
             }
 
             composable(AppRoutes.STATISTICS) {
-                PlaceholderScreen(
-                    title = "Statistics",
-                    message = "Financial statistics"
+                val statisticsViewModel: StatisticsViewModel = viewModel(factory = viewModelFactory)
+                val state by statisticsViewModel.state.collectAsStateWithLifecycle()
+                StatisticsScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onMonthChange = statisticsViewModel::changeMonth,
+                    onRetry = statisticsViewModel::load
+                )
+            }
+
+            composable(AppRoutes.CATEGORIES) {
+                val categoryViewModel: CategoryManagementViewModel = viewModel(factory = viewModelFactory)
+                val state by categoryViewModel.state.collectAsStateWithLifecycle()
+                CategoryManagementScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onSave = categoryViewModel::save,
+                    onDelete = categoryViewModel::delete,
+                    onRetry = categoryViewModel::reload
+                )
+            }
+
+            composable(AppRoutes.RECURRING) {
+                val recurringViewModel: RecurringTransactionsViewModel = viewModel(factory = viewModelFactory)
+                val state by recurringViewModel.state.collectAsStateWithLifecycle()
+                RecurringTransactionsScreen(
+                    state = state,
+                    onBack = { navController.popBackStack() },
+                    onSave = recurringViewModel::save,
+                    onDelete = recurringViewModel::delete,
+                    onRetry = recurringViewModel::reload
                 )
             }
         }
     }
 }
 
-@Composable
-private fun PlaceholderScreen(
-    title: String,
-    message: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Text(
-            text = message,
-            modifier = Modifier.padding(top = 8.dp),
-            style = MaterialTheme.typography.bodyLarge
-        )
-    }
-}
-
 private data class MainNavigationItem(
     val route: String,
-    val label: String,
+    val labelRes: Int,
     val icon: ImageVector
 )
 
 private val mainNavigationItems = listOf(
-    MainNavigationItem(AppRoutes.HOME, "Home", Icons.Filled.Home),
-    MainNavigationItem(AppRoutes.TRANSACTIONS, "Transactions", Icons.AutoMirrored.Filled.ReceiptLong),
-    MainNavigationItem(AppRoutes.BUDGET, "Budget", Icons.Filled.AccountBalanceWallet),
-    MainNavigationItem(AppRoutes.STATISTICS, "Statistics", Icons.Filled.BarChart)
+    MainNavigationItem(AppRoutes.HOME, com.fintrack.app.R.string.nav_home, androidx.compose.material.icons.Icons.Filled.Home),
+    MainNavigationItem(AppRoutes.TRANSACTIONS, com.fintrack.app.R.string.nav_transactions, Icons.AutoMirrored.Filled.ReceiptLong),
+    MainNavigationItem(AppRoutes.BUDGET, com.fintrack.app.R.string.nav_budgets, androidx.compose.material.icons.Icons.Filled.AccountBalanceWallet),
+    MainNavigationItem(AppRoutes.STATISTICS, com.fintrack.app.R.string.nav_statistics, androidx.compose.material.icons.Icons.Filled.BarChart)
 )

@@ -3,6 +3,9 @@ package com.fintrack.app.ui.auth
 import com.fintrack.app.MainDispatcherRule
 import com.fintrack.app.domain.repository.AuthRepository
 import com.fintrack.app.domain.repository.AuthResult
+import com.fintrack.app.domain.repository.AuthSessionResult
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
@@ -15,27 +18,35 @@ import org.junit.Test
 
 private class FakeAuthRepository : AuthRepository {
     private val users = mutableMapOf<String, String>()
+    private val session = MutableStateFlow<String?>(null)
+    override val sessionEmail: StateFlow<String?> = session
     var lastPassword: String? = null
 
-    override fun register(email: String, password: CharArray): AuthResult {
+    override suspend fun register(email: String, password: CharArray): AuthResult {
         lastPassword = String(password)
         if (email in users) return AuthResult.EMAIL_ALREADY_REGISTERED
         users[email] = String(password)
+        session.value = email
         return AuthResult.SUCCESS
     }
 
-    override fun login(email: String, password: CharArray): AuthResult {
+    override suspend fun login(email: String, password: CharArray): AuthResult {
         lastPassword = String(password)
         return if (users[email] == String(password)) {
+            session.value = email
             AuthResult.SUCCESS
         } else {
             AuthResult.INVALID_CREDENTIALS
         }
     }
 
-    override fun logout() {
+    override suspend fun logout() {
         // No session state is needed by the in-memory test repository.
     }
+
+    override suspend fun restoreSession() = session.value?.let {
+        AuthSessionResult.Authenticated(it)
+    } ?: AuthSessionResult.SignedOut()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,8 +83,8 @@ class AuthViewModelTest {
 
         viewModel.login()
 
-        assertEquals("Enter a valid email, for example name@example.com.", state.emailError)
-        assertTrue(state.passwordError!!.contains("at least 12"))
+        assertEquals("Введіть коректну адресу, наприклад name@example.com.", state.emailError)
+        assertTrue(state.passwordError!!.contains("щонайменше 12"))
         assertNull(state.signedInEmail)
     }
 
@@ -85,7 +96,7 @@ class AuthViewModelTest {
 
         viewModel.login()
 
-        assertEquals("Email or password is incorrect.", state.formError)
+        assertEquals("Неправильна електронна адреса або пароль.", state.formError)
         assertEquals("", state.password)
         assertFalse(state.isLoading)
         assertNull(state.signedInEmail)
@@ -111,7 +122,7 @@ class AuthViewModelTest {
 
         assertNotNull(state.emailError)
         assertNotNull(state.passwordError)
-        assertEquals("Confirm your password.", state.confirmPasswordError)
+        assertEquals("Підтвердіть пароль.", state.confirmPasswordError)
     }
 
     @Test
@@ -124,7 +135,7 @@ class AuthViewModelTest {
 
         assertNull(state.emailError)
         assertNull(state.passwordError)
-        assertEquals("Passwords do not match. Re-enter the same password.", state.confirmPasswordError)
+        assertEquals("Паролі не збігаються. Введіть однакові паролі.", state.confirmPasswordError)
         assertNull(state.signedInEmail)
     }
 
@@ -150,7 +161,7 @@ class AuthViewModelTest {
 
         viewModel.register()
 
-        assertEquals("An account with this email already exists.", state.emailError)
+        assertEquals("Обліковий запис із цією адресою вже існує.", state.emailError)
         assertNull(state.signedInEmail)
     }
 
