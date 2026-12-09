@@ -1,0 +1,27 @@
+*.iml
+.DS_Store
+
+# Android / Gradle
+**/.gradle/
+**/.idea/caches/
+**/.idea/libraries/
+**/.idea/modules.xml
+**/.idea/workspace.xml
+**/.idea/navEditor.xml
+**/.idea/assetWizardSettings.xml
+**/build/
+**/local.properties
+**/.kotlin/
+/captures
+.externalNativeBuild
+.cxx
+
+# .NET build outputs
+**/bin/
+**/obj/
+**/TestResults/
+
+# Local secrets
+**/.env
+**/.env.*
+!**/.env.example
